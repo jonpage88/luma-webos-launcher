@@ -528,7 +528,7 @@ fn script(
 ) -> Result<Vec<Effect>, String> {
     Ok(match action {
         "smart-demo" | "smart-detail" | "smart-camera" | "smart-settings" | "smart-connect"
-        | "smart-devices" | "smart-signin" | "smart-hide" => {
+        | "smart-devices" | "smart-signin" | "smart-hide" | "smart-rooms" => {
             state.preferences.smart_home.server_url = "http://demo.homeassistant.local:8123".into();
             state.preferences.smart_home.show_tab = true;
             let names = [
@@ -588,8 +588,18 @@ fn script(
                     device_class: String::new(),
                 })
                 .collect();
+            if action == "smart-rooms" {
+                let rooms = ["Living Room", "Kitchen", "Bedroom", "Office", ""];
+                for (i, e) in state.ha_entities.iter_mut().enumerate() {
+                    e.area = rooms[i % rooms.len()].into();
+                }
+                state.preferences.smart_home.group_by_room = true;
+            }
             state.ha_online = true;
             match action {
+                "smart-rooms" => {
+                    state.open(2);
+                }
                 "smart-demo" => {
                     state.open(2);
                     state.focus = Target::SmartCamera("camera.front_door".into());

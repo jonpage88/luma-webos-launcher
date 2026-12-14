@@ -1654,6 +1654,26 @@ impl State {
         }
     }
 
+    /// With `home_inputs_row`, each visible TV input becomes a card-shaped app.
+    pub fn sync_input_apps(&mut self) {
+        self.inventory.apps.retain(|app| !app.is_input);
+        if !self.preferences.home_inputs_row {
+            return;
+        }
+        let inputs: Vec<_> = self
+            .inventory
+            .inputs
+            .iter()
+            .filter(|input| self.preferences.input_visible(input))
+            .map(|input| {
+                let mut app = App::new(&input.id, self.preferences.input_title(input));
+                app.is_input = true;
+                app
+            })
+            .collect();
+        self.inventory.apps.extend(inputs);
+    }
+
     pub fn set_inventory(&mut self, next: Inventory, warning: Option<String>) {
         self.inventory.apps = next.apps;
         // Launch focus is the first Favorites tile, not the navigation.
@@ -1663,6 +1683,7 @@ impl State {
         } else {
             self.inventory.inputs = next.inputs;
         }
+        self.sync_input_apps();
         self.loading = false;
         self.error = None;
         self.dirty = true;

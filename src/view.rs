@@ -1190,12 +1190,9 @@ pub(crate) fn header_circle_targets(state: &State) -> Vec<(Target, String, Strin
         "settings".to_owned(),
         state.preferences.language.t("settings").to_owned(),
     )];
-    for input in state
-        .inventory
-        .inputs
-        .iter()
-        .filter(|input| state.preferences.input_visible(input))
-    {
+    for input in state.inventory.inputs.iter().filter(|input| {
+        !state.preferences.home_inputs_row && state.preferences.input_visible(input)
+    }) {
         let name = state.preferences.input_name(input);
         let icon = format!("input-{}", input_icon(input, name));
         let title = state.preferences.input_title(input);
@@ -1548,6 +1545,18 @@ fn brand_mark(out: &mut Scene, assets: &Assets, app: &App, rect: Rect, language:
                 "browser" => ("globe", language.t("browser")),
                 "moonlight" => ("moonlight", "Moonlight"),
                 "gaming" => ("gaming", app.title.as_str()),
+                _ if app.is_input => (
+                    match input_kind_icon(&app.title) {
+                        "apple-tv" => "input-apple-tv",
+                        "playstation" => "input-playstation",
+                        "usb" => "input-usb",
+                        "console" => "input-console",
+                        "computer" => "input-computer",
+                        "streamer" => "input-streamer",
+                        _ => "input-hdmi",
+                    },
+                    app.title.as_str(),
+                ),
                 _ => ("generic", app.title.as_str()),
             };
             let font = if brand == "generic" {
@@ -2098,7 +2107,11 @@ fn home(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) {
     section_title(
         out,
         assets,
-        language.t("favoriteApps"),
+        if state.preferences.home_inputs_row {
+            language.t("inputs")
+        } else {
+            language.t("favoriteApps")
+        },
         FAVORITES_TOP + home_content_offset - s,
     );
     out.enter(fav_label_start, state, 0.3, 22.);
@@ -2117,7 +2130,7 @@ fn home(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) {
         );
     }
     let apps = state.apps();
-    let names = state.preferences.show_home_names;
+    let names = state.preferences.show_home_names && !state.preferences.home_inputs_row;
     let mut grid_height = FACE_HEIGHT;
     if state.loading && state.inventory.apps.is_empty() {
         for index in 0..6 {
@@ -2132,7 +2145,7 @@ fn home(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) {
                 c(0xffffff, 0.06),
             );
         }
-    } else if apps.is_empty() {
+    } else if apps.is_empty() && !state.preferences.home_inputs_row {
         let error = state.error.is_some() && state.inventory.apps.is_empty();
         empty(
             out,
@@ -3785,6 +3798,10 @@ fn input_icon(input: &Input, custom: Option<&str>) -> &'static str {
         .unwrap_or_else(|| device_icon(&input.title))
 }
 
+fn input_kind_icon(name: &str) -> &'static str {
+    device_icon(name)
+}
+
 fn device_icon(name: &str) -> &'static str {
     let name = name.to_lowercase().replace(' ', "");
     if name.contains("playstation") || ["ps1", "ps2", "ps3", "ps4", "ps5"].contains(&name.as_str())
@@ -4546,22 +4563,47 @@ fn smart_home_view(out: &mut Scene, state: &State, assets: &Assets) {
     }
 
     // Devices: four columns of glass tiles; on = accent outline, focus = accent fill.
+    // With group_by_room each Home Assistant area gets its own heading and grid.
     if !devices.is_empty() {
-        let at = out.draw.len();
-        smart_heading(out, "Devices", y);
-        smart_enter(out, state, at, Rect::new(SMART_X, y, 0., 0.));
-        y += 56.;
         let w = (SMART_W - 3. * SMART_GAP) / 4.;
         let h = 132.;
-        for (i, e) in devices.iter().enumerate() {
-            let col = (i % 4) as f32;
-            let row = (i / 4) as f32;
-            let base = Rect::new(
-                SMART_X + col * (w + SMART_GAP),
-                y + row * (h + SMART_GAP),
-                w,
-                h,
-            );
+        let group = state.preferences.smart_home.group_by_room;
+        let mut headings: Vec<(String, f32)> = Vec::new();
+        let mut spots: Vec<(f32, f32)> = Vec::with_capacity(devices.len());
+        let mut cursor = y;
+        if group {
+            let mut room: Option<&str> = None;
+            let mut in_room = 0usize;
+            for e in devices.iter() {
+                let name = if e.area.is_empty() { "Other" } else { e.area.as_str() };
+                if room != Some(name) {
+                    if room.is_some() {
+                        cursor += in_room.div_ceil(4) as f32 * (h + SMART_GAP) + 24.;
+                    }
+                    headings.push((name.to_owned(), cursor));
+                    cursor += 56.;
+                    room = Some(name);
+                    in_room = 0;
+                }
+                spots.push(((in_room % 4) as f32, cursor + (in_room / 4) as f32 * (h + SMART_GAP)));
+                in_room += 1;
+            }
+            cursor += in_room.div_ceil(4) as f32 * (h + SMART_GAP);
+        } else {
+            headings.push(("Devices".to_owned(), cursor));
+            cursor += 56.;
+            for i in 0..devices.len() {
+                spots.push(((i % 4) as f32, cursor + (i / 4) as f32 * (h + SMART_GAP)));
+            }
+            cursor += devices.len().div_ceil(4) as f32 * (h + SMART_GAP);
+        }
+        for (label, hy) in &headings {
+            let at = out.draw.len();
+            smart_heading(out, label, *hy);
+            smart_enter(out, state, at, Rect::new(SMART_X, *hy, 0., 0.));
+        }
+        for (e, (col, row_y)) in devices.iter().zip(spots.iter()) {
+            let base = Rect::new(SMART_X + col * (w + SMART_GAP), *row_y, w, h);
             let target = Target::SmartEntity(e.id.clone());
             out.control(target.clone(), base, true);
             if !smart_onscreen(base) {
@@ -4621,7 +4663,7 @@ fn smart_home_view(out: &mut Scene, state: &State, assets: &Assets) {
             }
             smart_enter(out, state, start, base);
         }
-        y += devices.len().div_ceil(4) as f32 * (h + SMART_GAP);
+        y = cursor;
     }
     out.page_bottom = y + s;
 }

@@ -41,6 +41,9 @@ pub struct App {
     pub category: String,
     #[serde(skip)]
     pub icon: Option<crate::app_artwork::Source>,
+    /// A TV input shown as a card (see `Preferences::home_inputs_row`).
+    #[serde(skip)]
+    pub is_input: bool,
 }
 
 impl App {
@@ -66,6 +69,7 @@ impl App {
             brand: brand.into(),
             category: category.into(),
             icon: None,
+            is_input: false,
         }
     }
 }
@@ -108,6 +112,8 @@ pub struct SmartHomePreferences {
     pub selection_version: u8,
     /// Cameras whose tile shows the picture only blurred.
     pub hidden_cameras: Vec<String>,
+    /// Devices are listed under a heading per Home Assistant area.
+    pub group_by_room: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -250,6 +256,8 @@ pub struct Preferences {
     pub video_shuffle: bool,
     pub video_shuffle_seed: u64,
     pub show_home_names: bool,
+    /// Home shows the visible TV inputs as cards instead of favorite apps.
+    pub home_inputs_row: bool,
     pub show_app_names: bool,
     pub hour_24: bool,
     pub reduced_motion: bool,
@@ -318,6 +326,7 @@ impl Default for Preferences {
             video_shuffle: true,
             video_shuffle_seed: 0,
             show_home_names: false,
+            home_inputs_row: false,
             show_app_names: true,
             hour_24: false,
             reduced_motion: false,
@@ -358,6 +367,13 @@ impl Default for Preferences {
 
 impl Preferences {
     pub fn favorites(&self, apps: &[App]) -> Vec<String> {
+        if self.home_inputs_row {
+            return apps
+                .iter()
+                .filter(|app| app.is_input)
+                .map(|app| app.id.clone())
+                .collect();
+        }
         self.favorites.clone().unwrap_or_else(|| {
             let mut ids = Vec::new();
             for brand in [
