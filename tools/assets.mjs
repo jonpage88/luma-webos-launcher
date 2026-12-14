@@ -191,6 +191,7 @@ const surfaces = {
   playstation: ['#0f4ea0', '#06224a'],
   computer: ['#3a3a3a', '#1c1c1c'],
   streamer: ['#1f5753', '#0d2c2a'],
+  'nintendo-switch': ['#e4000f', '#8a0009'],
   'hbo-max': ['#181818', '#080808'],
   'paramount-plus': ['#075bda', '#00298e'],
   peacock: ['#171717', '#080808'],

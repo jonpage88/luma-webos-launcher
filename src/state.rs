@@ -1666,10 +1666,9 @@ impl State {
             "playstation"
         } else if name.contains("appletv") {
             "apple-tv"
-        } else if ["xbox", "switch", "console"]
-            .iter()
-            .any(|part| name.contains(part))
-        {
+        } else if name.contains("switch") {
+            "nintendo-switch"
+        } else if ["xbox", "console"].iter().any(|part| name.contains(part)) {
             "gaming"
         } else if ["pc", "computer", "laptop"]
             .iter()

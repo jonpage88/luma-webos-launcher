@@ -16,6 +16,7 @@ impl Brand {
             "netflix" => (0.76, 88.),
             "youtube" => (0.74, 88.),
             "apple-tv" => (0.43, 88.),
+            "nintendo-switch" => (0.46, 88.),
             "disney-plus" => (0.72, 105.6),
             "prime-video" => (0.72, 88.),
             "jellyfin" => (0.83, 88.),
@@ -58,6 +59,15 @@ pub const BRANDS: &[Brand] = &[
         title: "Web Browser",
         ids: &["com.webos.app.browser"],
         category: "Utilities",
+    },
+    Brand {
+        key: "nintendo-switch",
+        title: "Nintendo Switch",
+        // Not a real installed app id: this brand is only ever assigned directly
+        // (see state::input_device_brand), never matched by for_app(). A non-empty
+        // placeholder keeps it structurally consistent with every other Brand.
+        ids: &["nintendo-switch"],
+        category: "Gaming",
     },
     video("netflix", "Netflix", &["netflix"]),
     video("youtube", "YouTube", &["youtube.leanback.v4"]),

@@ -15,6 +15,7 @@ export async function generateVectorAssets() {
     const name = path.parse(file).name;
     const expanded = ![
       'apple-tv',
+      'nintendo-switch',
       'disney-plus',
       'prime-video',
       'das-erste',
@@ -29,6 +30,7 @@ export async function generateVectorAssets() {
       output: path.join(out, 'logos', `${name}.lvec`),
       monochrome: [
         'apple-tv',
+        'nintendo-switch',
         'disney-plus',
         'prime-video',
         'das-erste',
