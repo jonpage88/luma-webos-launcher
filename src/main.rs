@@ -586,6 +586,7 @@ fn script(
                     brightness,
                     hidden: false,
                     device_class: String::new(),
+                    icon: String::new(),
                 })
                 .collect();
             if action == "smart-rooms" {
@@ -594,6 +595,27 @@ fn script(
                     e.area = rooms[i % rooms.len()].into();
                 }
                 state.preferences.smart_home.group_by_room = true;
+                state.preferences.smart_home.room_order =
+                    vec!["Kitchen".into(), "Living Room".into(), "Bedroom".into()];
+                state
+                    .preferences
+                    .smart_home
+                    .names
+                    .insert("light.floor".into(), "Living Room Floor Lamp".into());
+                for e in state.ha_entities.iter_mut() {
+                    e.icon = match e.id.as_str() {
+                        "light.floor" => "mdi:floor-lamp",
+                        "light.ceiling" => "mdi:ceiling-light",
+                        "sensor.temperature" => "mdi:thermometer",
+                        "fan.air" => "mdi:air-filter",
+                        "light.tv" => "mdi:led-strip-variant",
+                        _ => "",
+                    }
+                    .into();
+                    if e.id == "sensor.temperature" {
+                        e.state = "21.678".into();
+                    }
+                }
             }
             state.ha_online = true;
             match action {

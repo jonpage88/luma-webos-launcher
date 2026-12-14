@@ -21,6 +21,9 @@ pub struct Entity {
     pub hidden: bool,
     #[serde(default)]
     pub device_class: String,
+    /// Home Assistant icon attribute, e.g. "mdi:floor-lamp".
+    #[serde(default)]
+    pub icon: String,
 }
 /// The main stream id when `id` is a camera's secondary (low quality) stream,
 /// e.g. `camera.garden_sd_stream` -> `camera.garden_hd_stream`.
@@ -552,6 +555,11 @@ pub fn parse_states(source: &str) -> Result<Vec<Entity>, serde_json::Error> {
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_owned();
+            let icon = attrs
+                .and_then(|a| a.get("icon"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
             let brightness = attrs
                 .and_then(|a| a.get("brightness"))
                 .and_then(Value::as_u64)
@@ -570,6 +578,7 @@ pub fn parse_states(source: &str) -> Result<Vec<Entity>, serde_json::Error> {
                 unit,
                 hidden: false,
                 device_class,
+                icon,
             })
         })
         .take(2000)

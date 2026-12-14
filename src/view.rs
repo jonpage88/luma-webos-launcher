@@ -1491,6 +1491,25 @@ fn caption_height(state: &State, assets: &Assets, app: &App, width: f32) -> f32 
 
 fn brand_mark(out: &mut Scene, assets: &Assets, app: &App, rect: Rect, language: Language) {
     let (cx, cy) = rect.center();
+    if app.is_input {
+        let icon = match input_kind_icon(&app.title) {
+            "apple-tv" => "input-apple-tv",
+            "playstation" => "input-playstation",
+            "usb" => "input-usb",
+            "console" => "input-console",
+            "computer" => "input-computer",
+            "streamer" => "input-streamer",
+            _ => "input-hdmi",
+        };
+        let size = rect.h * 0.52;
+        out.icon(
+            assets,
+            icon,
+            Rect::new(cx - size / 2., cy - size / 2., size, size),
+            WHITE,
+        );
+        return;
+    }
     match app.brand.as_str() {
         "plex" => {
             out.text(
@@ -1545,18 +1564,6 @@ fn brand_mark(out: &mut Scene, assets: &Assets, app: &App, rect: Rect, language:
                 "browser" => ("globe", language.t("browser")),
                 "moonlight" => ("moonlight", "Moonlight"),
                 "gaming" => ("gaming", app.title.as_str()),
-                _ if app.is_input => (
-                    match input_kind_icon(&app.title) {
-                        "apple-tv" => "input-apple-tv",
-                        "playstation" => "input-playstation",
-                        "usb" => "input-usb",
-                        "console" => "input-console",
-                        "computer" => "input-computer",
-                        "streamer" => "input-streamer",
-                        _ => "input-hdmi",
-                    },
-                    app.title.as_str(),
-                ),
                 _ => ("generic", app.title.as_str()),
             };
             let font = if brand == "generic" {
@@ -2130,7 +2137,7 @@ fn home(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) {
         );
     }
     let apps = state.apps();
-    let names = state.preferences.show_home_names && !state.preferences.home_inputs_row;
+    let names = state.preferences.show_home_names || state.preferences.home_inputs_row;
     let mut grid_height = FACE_HEIGHT;
     if state.loading && state.inventory.apps.is_empty() {
         for index in 0..6 {
@@ -4263,12 +4270,64 @@ fn smart_label(
         false,
     );
 }
+const MDI_ICONS: &str = include_str!("../assets/mdi-icons.txt");
+
+fn smart_icon(e: &crate::smart_home::Entity) -> String {
+    if let Some(name) = e.icon.strip_prefix("mdi:")
+        && MDI_ICONS.lines().any(|line| line == name)
+    {
+        return format!("mdi-{name}");
+    }
+    match e.domain.as_str() {
+        "light" => "smart-light",
+        "lock" => "smart-lock",
+        "fan" => "smart-fan",
+        "cover" => "smart-door",
+        "sensor" | "climate" => "thermometer",
+        "binary_sensor" => "eye",
+        _ => "power",
+    }
+    .into()
+}
+
+/// The saved custom name, else Home Assistant's; under a room heading the
+/// leading room name is dropped ("Bedroom Ceiling Fan" -> "Ceiling Fan").
+fn smart_name(state: &State, e: &crate::smart_home::Entity) -> String {
+    let prefs = &state.preferences.smart_home;
+    let base = prefs.names.get(&e.id).unwrap_or(&e.name);
+    if prefs.group_by_room && !e.area.is_empty() {
+        let n = e.area.len();
+        if base.len() > n
+            && base.is_char_boundary(n)
+            && base[..n].eq_ignore_ascii_case(&e.area)
+            && base[n..].starts_with([' ', '-', ':'])
+        {
+            let rest = base[n..].trim_start_matches([' ', '-', ':']);
+            let mut chars = rest.chars();
+            if let Some(first) = chars.next() {
+                return first.to_uppercase().chain(chars).collect();
+            }
+        }
+    }
+    base.clone()
+}
+
 fn smart_value(e: &crate::smart_home::Entity) -> String {
     if let (Some(n), true) = (e.brightness, e.on()) {
         return format!("{n}%");
     }
     match e.state.as_str() {
         "unavailable" | "unknown" => "Unavailable".into(),
+        _ if e.state.parse::<f64>().is_ok() => {
+            let n = e.state.parse::<f64>().unwrap_or(0.).round() as i64;
+            if e.unit.is_empty() {
+                n.to_string()
+            } else if e.unit.starts_with('°') || e.unit == "%" {
+                format!("{n}{}", e.unit)
+            } else {
+                format!("{n} {}", e.unit)
+            }
+        }
         _ if !e.unit.is_empty() => format!("{} {}", e.state, e.unit),
         "on" => "On".into(),
         "off" => "Off".into(),
@@ -4281,7 +4340,6 @@ fn smart_value(e: &crate::smart_home::Entity) -> String {
         }
     }
 }
-
 fn smart_home_view(out: &mut Scene, state: &State, assets: &Assets) {
     let s = state.scroll;
     let devices = state.ha_tab(0);
@@ -4458,7 +4516,7 @@ fn smart_home_view(out: &mut Scene, state: &State, assets: &Assets) {
         let style = text(25., 600, -0.01);
         for e in &scenes {
             let target = Target::SmartScene(e.id.clone());
-            let label_w = assets.width(&e.name, style).ceil().min(360.);
+            let label_w = assets.width(&smart_name(state, e), style).ceil().min(360.);
             let w = label_w + 104.;
             if x + w > SMART_X + SMART_W {
                 break;
@@ -4485,7 +4543,7 @@ fn smart_home_view(out: &mut Scene, state: &State, assets: &Assets) {
                 smart_label(
                     out,
                     assets,
-                    &e.name,
+                    &smart_name(state, e),
                     Rect::new(r.x + 72., r.y + 20., label_w + 4., 36.),
                     style,
                     ink,
@@ -4562,48 +4620,117 @@ fn smart_home_view(out: &mut Scene, state: &State, assets: &Assets) {
         y += cameras.len().div_ceil(2) as f32 * (h + SMART_GAP) + 24.;
     }
 
-    // Devices: four columns of glass tiles; on = accent outline, focus = accent fill.
-    // With group_by_room each Home Assistant area gets its own heading and grid.
+    // Devices: each room gets a heading, a row of small status chips for things
+    // you cannot act on (sensors, locks) and a four-column grid of glass tiles;
+    // on = accent outline, focus = accent fill.
     if !devices.is_empty() {
         let w = (SMART_W - 3. * SMART_GAP) / 4.;
         let h = 132.;
-        let group = state.preferences.smart_home.group_by_room;
-        let mut headings: Vec<(String, f32)> = Vec::new();
-        let mut spots: Vec<(f32, f32)> = Vec::with_capacity(devices.len());
-        let mut cursor = y;
-        if group {
-            let mut room: Option<&str> = None;
-            let mut in_room = 0usize;
-            for e in devices.iter() {
-                let name = if e.area.is_empty() { "Other" } else { e.area.as_str() };
-                if room != Some(name) {
-                    if room.is_some() {
-                        cursor += in_room.div_ceil(4) as f32 * (h + SMART_GAP) + 24.;
+        let prefs = &state.preferences.smart_home;
+        type Room<'a> = (
+            String,
+            Vec<&'a crate::smart_home::Entity>,
+            Vec<&'a crate::smart_home::Entity>,
+        );
+        let mut rooms: Vec<Room> = Vec::new();
+        if prefs.group_by_room {
+            for e in devices.iter().copied() {
+                let room = if e.area.is_empty() { "Other" } else { e.area.as_str() };
+                let at = match rooms.iter().position(|r| r.0 == room) {
+                    Some(i) => i,
+                    None => {
+                        rooms.push((room.to_owned(), Vec::new(), Vec::new()));
+                        rooms.len() - 1
                     }
-                    headings.push((name.to_owned(), cursor));
-                    cursor += 56.;
-                    room = Some(name);
-                    in_room = 0;
+                };
+                if e.actionable() {
+                    rooms[at].1.push(e);
+                } else if !matches!(e.state.as_str(), "unavailable" | "unknown") {
+                    rooms[at].2.push(e);
                 }
-                spots.push(((in_room % 4) as f32, cursor + (in_room / 4) as f32 * (h + SMART_GAP)));
-                in_room += 1;
             }
-            cursor += in_room.div_ceil(4) as f32 * (h + SMART_GAP);
+            let rank = |name: &str| -> (u8, usize, String) {
+                if name == "Other" {
+                    return (2, 0, String::new());
+                }
+                match prefs
+                    .room_order
+                    .iter()
+                    .position(|r| r.eq_ignore_ascii_case(name))
+                {
+                    Some(i) => (0, i, String::new()),
+                    None => (1, 0, name.to_lowercase()),
+                }
+            };
+            rooms.sort_by_key(|r| rank(&r.0));
+            rooms.retain(|r| !r.1.is_empty() || !r.2.is_empty());
         } else {
-            headings.push(("Devices".to_owned(), cursor));
+            rooms.push(("Devices".into(), devices.to_vec(), Vec::new()));
+        }
+        let chip_style = text(21., 500, 0.);
+        let chip_h = 46.;
+        let mut placed = Vec::new();
+        let mut cursor = y;
+        for (name, tiles, chips) in &rooms {
+            let heading_y = cursor;
             cursor += 56.;
-            for i in 0..devices.len() {
-                spots.push(((i % 4) as f32, cursor + (i / 4) as f32 * (h + SMART_GAP)));
+            let mut chip_rects = Vec::new();
+            if !chips.is_empty() {
+                let (mut x, mut chip_y) = (SMART_X, cursor);
+                for e in chips {
+                    let cw = 16. + 24. + 10. + assets.width(&smart_value(e), chip_style).ceil() + 18.;
+                    if x + cw > SMART_X + SMART_W {
+                        x = SMART_X;
+                        chip_y += chip_h + 12.;
+                    }
+                    chip_rects.push((*e, Rect::new(x, chip_y, cw, chip_h)));
+                    x += cw + 12.;
+                }
+                cursor = chip_y + chip_h + 16.;
             }
-            cursor += devices.len().div_ceil(4) as f32 * (h + SMART_GAP);
+            let mut tile_rects = Vec::new();
+            for (i, e) in tiles.iter().enumerate() {
+                tile_rects.push((
+                    *e,
+                    Rect::new(
+                        SMART_X + (i % 4) as f32 * (w + SMART_GAP),
+                        cursor + (i / 4) as f32 * (h + SMART_GAP),
+                        w,
+                        h,
+                    ),
+                ));
+            }
+            cursor += tiles.len().div_ceil(4) as f32 * (h + SMART_GAP) + 24.;
+            placed.push((name.clone(), heading_y, chip_rects, tile_rects));
         }
-        for (label, hy) in &headings {
+        for (name, heading_y, chip_rects, tile_rects) in &placed {
             let at = out.draw.len();
-            smart_heading(out, label, *hy);
-            smart_enter(out, state, at, Rect::new(SMART_X, *hy, 0., 0.));
-        }
-        for (e, (col, row_y)) in devices.iter().zip(spots.iter()) {
-            let base = Rect::new(SMART_X + col * (w + SMART_GAP), *row_y, w, h);
+            smart_heading(out, name, *heading_y);
+            smart_enter(out, state, at, Rect::new(SMART_X, *heading_y, 0., 0.));
+            for (e, r) in chip_rects {
+                if !smart_onscreen(*r) {
+                    continue;
+                }
+                let start = out.draw.len();
+                out.glass(*r, chip_h / 2.);
+                out.icon(
+                    assets,
+                    &smart_icon(e),
+                    Rect::new(r.x + 16., r.y + (r.h - 24.) / 2., 24., 24.),
+                    WHITE,
+                );
+                smart_label(
+                    out,
+                    assets,
+                    &smart_value(e),
+                    line_box(Rect::new(r.x + 50., r.y, r.w - 62., r.h), chip_style),
+                    chip_style,
+                    WHITE,
+                );
+                smart_enter(out, state, start, *r);
+            }
+            for (e, base) in tile_rects {
+                let base = *base;
             let target = Target::SmartEntity(e.id.clone());
             out.control(target.clone(), base, true);
             if !smart_onscreen(base) {
@@ -4620,15 +4747,7 @@ fn smart_home_view(out: &mut Scene, state: &State, assets: &Assets) {
                 motion::transform_group(&mut out.draw[at..], 0., 0., level);
             }
             let ink = movie_view::mix(WHITE, accent_ink(state), level);
-            let icon = match e.domain.as_str() {
-                "light" => "smart-light",
-                "lock" => "smart-lock",
-                "fan" => "smart-fan",
-                "cover" => "smart-door",
-                "sensor" | "climate" => "thermometer",
-                "binary_sensor" => "eye",
-                _ => "power",
-            };
+            let icon = smart_icon(e);
             out.shape(
                 Rect::new(r.x + 24., r.y + (r.h - 60.) / 2., 60., 60.),
                 30.,
@@ -4636,7 +4755,7 @@ fn smart_home_view(out: &mut Scene, state: &State, assets: &Assets) {
             );
             out.icon(
                 assets,
-                icon,
+                &icon,
                 Rect::new(r.x + 42., r.y + (r.h - 24.) / 2., 24., 24.),
                 ink,
             );
@@ -4645,7 +4764,7 @@ fn smart_home_view(out: &mut Scene, state: &State, assets: &Assets) {
             smart_label(
                 out,
                 assets,
-                &e.name,
+                &smart_name(state, e),
                 Rect::new(text_x, r.y + 30., text_w, 36.),
                 text(25., 600, -0.01),
                 ink,
@@ -4662,6 +4781,7 @@ fn smart_home_view(out: &mut Scene, state: &State, assets: &Assets) {
                 out.accent_ring(r, SMART_RADIUS, state);
             }
             smart_enter(out, state, start, base);
+            }
         }
         y = cursor;
     }
@@ -4716,7 +4836,7 @@ fn smart_home_detail(out: &mut Scene, state: &State, assets: &Assets) {
     y += 112. + 28.;
     let name_style = text(40., 600, -0.02);
     out.text(
-        tvos_settings_view::ellipsis_for_smart(assets, &e.name, name_style, pw - 160.),
+        tvos_settings_view::ellipsis_for_smart(assets, &smart_name(state, e), name_style, pw - 160.),
         Rect::new(panel.x + 80., y, pw - 160., 52.),
         name_style,
         WHITE,

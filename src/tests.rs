@@ -1788,6 +1788,7 @@ fn smart_home_tvos_push_pop_and_selection() {
             unit: String::new(),
             hidden: false,
             device_class: String::new(),
+        icon: String::new(),
         },
         crate::smart_home::Entity {
             id: "light.living".into(),
@@ -1799,6 +1800,7 @@ fn smart_home_tvos_push_pop_and_selection() {
             unit: String::new(),
             hidden: false,
             device_class: String::new(),
+        icon: String::new(),
         },
     ];
     state.open_settings();
@@ -1833,6 +1835,7 @@ fn smart_home_selection_explicitly_none_is_not_default_all() {
         unit: String::new(),
         hidden: false,
         device_class: String::new(),
+        icon: String::new(),
     }];
     state.focus = Target::SmartPick(1, "camera.front".into());
     state.activate();

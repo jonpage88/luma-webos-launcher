@@ -114,6 +114,10 @@ pub struct SmartHomePreferences {
     pub hidden_cameras: Vec<String>,
     /// Devices are listed under a heading per Home Assistant area.
     pub group_by_room: bool,
+    /// Room headings in this order (case-insensitive); others follow alphabetically, "Other" last.
+    pub room_order: Vec<String>,
+    /// Display names by entity id, overriding Home Assistant's friendly name.
+    pub names: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
