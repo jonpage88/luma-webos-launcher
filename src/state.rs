@@ -1654,6 +1654,38 @@ impl State {
         }
     }
 
+    /// Classifies an input's title into one of the tile-background keys set up
+    /// for inputs in `tools/assets.mjs`'s `surfaces` table (`"apple-tv"` also
+    /// matches a curated brand, so that tile gets the real Apple TV logo too).
+    /// Kept in step with `view::input_kind_icon`'s own keyword matching, which
+    /// picks the icon drawn on non-curated input tiles.
+    fn input_device_brand(title: &str) -> &'static str {
+        let name = title.to_lowercase().replace(' ', "");
+        if name.contains("playstation") || ["ps1", "ps2", "ps3", "ps4", "ps5"].contains(&name.as_str())
+        {
+            "playstation"
+        } else if name.contains("appletv") {
+            "apple-tv"
+        } else if ["xbox", "switch", "console"]
+            .iter()
+            .any(|part| name.contains(part))
+        {
+            "gaming"
+        } else if ["pc", "computer", "laptop"]
+            .iter()
+            .any(|part| name.contains(part))
+        {
+            "computer"
+        } else if ["stream", "fire", "roku"]
+            .iter()
+            .any(|part| name.contains(part))
+        {
+            "streamer"
+        } else {
+            "generic"
+        }
+    }
+
     /// With `home_inputs_row`, each visible TV input becomes a card-shaped app.
     pub fn sync_input_apps(&mut self) {
         self.inventory.apps.retain(|app| !app.is_input);
@@ -1666,8 +1698,12 @@ impl State {
             .iter()
             .filter(|input| self.preferences.input_visible(input))
             .map(|input| {
-                let mut app = App::new(&input.id, self.preferences.input_title(input));
+                let title = self.preferences.input_title(input);
+                let mut app = App::new(&input.id, title);
                 app.is_input = true;
+                // Give the tile a device-matched background (and, where one exists,
+                // the device's own logo) instead of the generic app fallback.
+                app.brand = Self::input_device_brand(title).into();
                 app
             })
             .collect();

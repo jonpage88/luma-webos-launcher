@@ -1501,7 +1501,7 @@ fn brand_mark(out: &mut Scene, assets: &Assets, app: &App, rect: Rect, language:
             "streamer" => "input-streamer",
             _ => "input-hdmi",
         };
-        let size = rect.h * 0.52;
+        let size = rect.h * 0.62;
         out.icon(
             assets,
             icon,
