@@ -187,20 +187,25 @@ fn update_entities(data: &Value, entities: &mut HashMap<String, Value>) -> bool 
     if let Some(modified) = map.get("c").and_then(Value::as_object) {
         for (id, delta) in modified {
             if let Some(entry) = entities.get_mut(id) {
-                if let Some(state) = delta.get("s") {
-                    entry["state"] = state.clone();
-                }
-                if let Some(attributes) = delta.get("a") {
-                    if let Some(new) = attributes.get("+").and_then(Value::as_object) {
+                // Home Assistant's compressed diff: {"+": {"s", "a"}, "-": {"a": [keys]}}.
+                if let Some(plus) = delta.get("+") {
+                    if let Some(state) = plus.get("s") {
+                        entry["state"] = state.clone();
+                    }
+                    if let Some(new) = plus.get("a").and_then(Value::as_object) {
                         for (key, value) in new {
                             entry["attributes"][key] = value.clone();
                         }
                     }
-                    if let Some(old) = attributes.get("-").and_then(Value::as_array) {
-                        for key in old.iter().filter_map(Value::as_str) {
-                            if let Some(attrs) = entry["attributes"].as_object_mut() {
-                                attrs.remove(key);
-                            }
+                }
+                if let Some(old) = delta
+                    .get("-")
+                    .and_then(|minus| minus.get("a"))
+                    .and_then(Value::as_array)
+                {
+                    for key in old.iter().filter_map(Value::as_str) {
+                        if let Some(attrs) = entry["attributes"].as_object_mut() {
+                            attrs.remove(key);
                         }
                     }
                 }
@@ -387,9 +392,10 @@ mod tests {
         ));
         assert_eq!(data["light.desk"]["state"], "on");
         assert!(update_entities(
-            &json!({"c":{"light.desk":{"s":"off","a":{"+":{"brightness":0}}}}}),
+            &json!({"c":{"light.desk":{"+":{"s":"off","a":{"brightness":0}},"-":{"a":["color_mode"]}}}}),
             &mut data
         ));
+        assert_eq!(data["light.desk"]["state"], "off");
         assert_eq!(data["light.desk"]["attributes"]["brightness"], 0);
         assert!(update_entities(&json!({"r":["light.desk"]}), &mut data));
         assert!(data.is_empty());
