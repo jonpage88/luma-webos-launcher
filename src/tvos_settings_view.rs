@@ -1317,6 +1317,26 @@ fn appearance(out: &mut Scene, state: &State, assets: &Assets) {
             partial: false,
         },
     );
+    let auto_off = match state.preferences.auto_off_minutes {
+        0 => "Off".to_owned(),
+        m if m % 60 == 0 => format!("After {} h", m / 60),
+        m => format!("After {m} min"),
+    };
+    cell(
+        out,
+        state,
+        assets,
+        Target::AutoOff,
+        Rect::new(x, opt_y + 44. + 12. * 92., WIDTH - 2. * S32, ROW_HEIGHT),
+        CellContent {
+            name: "Auto power off",
+            value: Some(&auto_off),
+            desc: None,
+            chevron: false,
+            checked: false,
+            partial: false,
+        },
+    );
     let selected_resolution = state.preferences.ui_resolution_value();
     cell(
         out,

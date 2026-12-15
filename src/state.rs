@@ -102,6 +102,7 @@ pub enum Target {
     PhraseSubtitleSize,
     UiSounds,
     Screensaver,
+    AutoOff,
     UiResolutionOpen,
     UiResolutionPick(usize),
     HeadingFontPick(usize),
@@ -341,6 +342,8 @@ pub enum Effect {
     Reload,
     Launch(String),
     Quit,
+    /// Power the TV off (root `power/powerOff`), only if Luma is still in front.
+    PowerOff,
     Weather(weather::Command),
     HomeAssistant(crate::smart_home::Command),
     /// Start media device linking (Settings › Stacks › media X).
@@ -549,6 +552,10 @@ pub struct State {
     pub ambient: Option<(bool, Instant)>,
     /// Last real remote, pointer or keyboard input, for the screensaver.
     pub last_input: Instant,
+    /// Previous auto-off check: a long gap means the TV was asleep.
+    pub last_tick: Instant,
+    /// The power-off request for this idle spell was already sent.
+    pub auto_off_sent: bool,
     /// Stack card under focus and since when; ids already prefetched.
     pub movie_prefetch: (Option<(Target, Instant)>, std::collections::HashSet<i64>),
     /// The prefetch still downloading, so they go one at a time and never
@@ -735,6 +742,8 @@ impl State {
             movie_cache: HashMap::new(),
             ambient: None,
             last_input: Instant::now(),
+            last_tick: Instant::now(),
+            auto_off_sent: false,
             movie_prefetch_busy: None,
             movie_prefetch: (None, std::collections::HashSet::new()),
             web_player_item: None,
@@ -2883,6 +2892,7 @@ impl State {
                         | Target::PhraseSubtitleSize
                         | Target::UiSounds
                         | Target::Screensaver
+                        | Target::AutoOff
                         | Target::UiResolutionOpen
                 ) && self.section == APPEARANCE_SECTION
                     && self.settings_level == SettingsLevel::Section
@@ -2903,6 +2913,8 @@ impl State {
                         (Target::UiSounds, Direction::Up) => Target::PhraseSubtitleSize,
                         (Target::UiSounds, Direction::Down) => Target::Screensaver,
                         (Target::Screensaver, Direction::Up) => Target::UiSounds,
+                        (Target::Screensaver, Direction::Down) => Target::AutoOff,
+                        (Target::AutoOff, Direction::Up) => Target::Screensaver,
                         (Target::UiResolutionOpen, Direction::Up) => Target::AccentOption(2),
                         (Target::UiResolutionOpen, Direction::Down) => Target::HeadingFontOpen,
                         (_, Direction::Left) => Target::SettingsBack,
@@ -4160,6 +4172,14 @@ impl State {
                 self.preferences.screensaver_minutes = steps[(at + 1) % steps.len()];
                 return vec![Effect::Save];
             }
+            Target::AutoOff => {
+                let steps = AUTO_OFF_STEPS;
+                let now = self.preferences.auto_off_minutes;
+                let at = steps.iter().position(|&m| m == now).unwrap_or(0);
+                self.preferences.auto_off_minutes = steps[(at + 1) % steps.len()];
+                self.auto_off_sent = false;
+                return vec![Effect::Save];
+            }
             Target::PhraseTitleSize | Target::PhraseSubtitleSize => {
                 let value = if self.focus == Target::PhraseTitleSize {
                     &mut self.preferences.phrase_title_pct
@@ -5197,6 +5217,52 @@ impl State {
 
 /// Screensaver delays offered in Settings › Appearance, in minutes.
 pub const SCREENSAVER_STEPS: [u8; 6] = [0, 5, 10, 15, 20, 30];
+
+/// Auto power off delays offered in Settings › Appearance, in minutes.
+pub const AUTO_OFF_STEPS: [u16; 7] = [0, 30, 60, 120, 180, 240, 360];
+
+impl State {
+    /// True once, when the TV has sat unused for the chosen time with Luma in
+    /// front: no remote input, no video, music, game, album or detail page.
+    /// Luma checks it again as root (Luma still the foreground app) before
+    /// it sends the power-off.
+    pub fn auto_off_due(&mut self) -> bool {
+        let gap = self.last_tick.elapsed();
+        self.last_tick = Instant::now();
+        // The TV slept (Quick Start+ freezes Luma) or the loop stalled: the
+        // remote was not "unused" for that whole time, so start counting again.
+        if gap.as_secs() > 60 {
+            self.last_input = Instant::now();
+            self.auto_off_sent = false;
+        }
+        let minutes = self.preferences.auto_off_minutes;
+        if minutes == 0 {
+            self.auto_off_sent = false;
+            return false;
+        }
+        let busy = self.playback.is_some()
+            || self.movie.is_some()
+            || self.game.is_some()
+            || self.album.is_some()
+            || self.library.is_some()
+            || self.music.playing()
+            || self.launching;
+        if busy {
+            self.last_input = Instant::now();
+            self.auto_off_sent = false;
+            return false;
+        }
+        if self.last_input.elapsed().as_secs() < u64::from(minutes) * 60 {
+            self.auto_off_sent = false;
+            return false;
+        }
+        if self.auto_off_sent {
+            return false;
+        }
+        self.auto_off_sent = true;
+        true
+    }
+}
 
 impl State {
     /// After the chosen minutes without input on a quiet Home, the interface

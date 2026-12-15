@@ -3463,3 +3463,38 @@ fn unsupported_saved_media_source_is_ignored_without_losing_other_settings() {
     assert_eq!(prefs.stacks[0].collection, "recent");
     assert!(prefs.luma_player);
 }
+
+#[test]
+fn auto_power_off_waits_for_idle_and_fires_once() {
+    use std::time::{Duration, Instant};
+    let mut state = State::new(Preferences::default());
+    // Off by default: never due, however long the remote sat unused.
+    state.last_input = Instant::now() - Duration::from_secs(10 * 3600);
+    assert!(!state.auto_off_due());
+
+    state.preferences.auto_off_minutes = 120;
+    state.last_input = Instant::now() - Duration::from_secs(119 * 60);
+    assert!(!state.auto_off_due(), "not yet");
+    state.last_input = Instant::now() - Duration::from_secs(121 * 60);
+    assert!(state.auto_off_due(), "idle past the limit");
+    assert!(!state.auto_off_due(), "only once per idle spell");
+
+    // Any remote input starts a new spell.
+    state.last_input = Instant::now();
+    assert!(!state.auto_off_due());
+    state.last_input = Instant::now() - Duration::from_secs(121 * 60);
+    assert!(state.auto_off_due());
+
+    // A long gap between checks means the TV slept: counting restarts.
+    state.auto_off_sent = false;
+    state.last_input = Instant::now() - Duration::from_secs(121 * 60);
+    state.last_tick = Instant::now() - Duration::from_secs(3600);
+    assert!(!state.auto_off_due());
+
+    // The Auto power off row steps through the offered delays and wraps.
+    state.preferences.auto_off_minutes = *crate::state::AUTO_OFF_STEPS.last().unwrap();
+    state.focus = Target::AutoOff;
+    state.section = crate::state::APPEARANCE_SECTION;
+    state.activate();
+    assert_eq!(state.preferences.auto_off_minutes, 0);
+}

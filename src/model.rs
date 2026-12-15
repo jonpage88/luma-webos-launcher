@@ -281,6 +281,9 @@ pub struct Preferences {
     /// Minutes without the remote before Home clears to the wallpaper
     /// (0 = never).
     pub screensaver_minutes: u8,
+    /// Minutes without the remote, with Luma in front and nothing playing,
+    /// before the TV powers off (0 = never). Needs Homebrew Channel root.
+    pub auto_off_minutes: u16,
     /// User-requested UI surface density. Auto uses auto_ui_cap.
     pub ui_resolution: UiResolution,
     /// Last stable Auto ceiling for this particular TV. Lowered only; no oscillation.
@@ -344,6 +347,7 @@ impl Default for Preferences {
             phrase_subtitle_pct: 130,
             ui_sounds: true,
             screensaver_minutes: 10,
+            auto_off_minutes: 0,
             ui_resolution: UiResolution::Qhd,
             auto_ui_cap: UiResolution::Uhd,
 

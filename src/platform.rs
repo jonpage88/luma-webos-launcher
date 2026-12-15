@@ -44,6 +44,8 @@ pub enum Request {
     Root(Option<RootSet>),
     /// Which HDMI ports carry a picture right now.
     Signals,
+    /// Auto power off: as root, only while Luma is still the foreground app.
+    PowerOff,
 }
 pub enum Response {
     Inventory(Result<(Inventory, Option<String>), String>),
@@ -132,6 +134,20 @@ impl Platform {
                     } else {
                         Ok(())
                     }),
+                    Request::PowerOff => {
+                        if webos {
+                            // The foreground check runs in the same root shell, so a
+                            // video app opened since the idle timer fired is never cut.
+                            let command = "if [ \"$(id -u)\" = 0 ] && /usr/bin/luna-send -n 1 -w 4000 luna://com.webos.applicationManager/getForegroundAppInfo '{}' | grep -q '\"appId\":\"com.denisefremov.luma\"'; then /usr/bin/luna-send -n 1 -w 4000 luna://com.webos.service.tvpower/power/powerOff '{}'; fi";
+                            if let Err(error) = call(
+                                "luna://org.webosbrew.hbchannel.service/exec",
+                                json!({"command": command}),
+                            ) {
+                                eprintln!("Luma auto power off: {error}");
+                            }
+                        }
+                        continue;
+                    }
                     Request::CloseApp(id) => {
                         if webos && valid_app_id(&id) {
                             let _ = call(

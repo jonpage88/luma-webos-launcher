@@ -284,6 +284,7 @@ fn effects(
                 }
             }
             Effect::Quit => return false,
+            Effect::PowerOff => platform.send(Request::PowerOff),
             Effect::Weather(command) => weather.send(command),
             Effect::HomeAssistant(command) => home.send(command),
             Effect::MoonlightProbe(ip) => moonlight_service().send(moonlight::Command::Probe(ip)),
@@ -2589,6 +2590,9 @@ fn run() -> Result<(), String> {
             hw_wallpaper::log_transition_event(state.preferences.video_index, "crossfade_end");
         }
         state.tick();
+        if state.auto_off_due() {
+            platform.send(Request::PowerOff);
+        }
         // One call per frame: it marks the id as fetched, so a second call
         // for another service would never see it.
         if let Some(id) = state.movie_prefetch() {
